@@ -10,7 +10,8 @@ namespace toros_gps_lock {
 GuidanceCommand GuidanceController::computeGuidance(
     const OwnState& own,
     const PredictedTarget& target,
-    const GpsLockConfig& cfg) const {
+    double now_sec,
+    const GpsLockConfig& cfg) {
   GuidanceCommand cmd{};
   if (!own.valid || !target.valid) {
     cmd.mode = CommandMode::kLoiter;
@@ -93,10 +94,12 @@ GuidanceCommand GuidanceController::computeGuidance(
   const double aligned_standoff =
       std::clamp(std::min(cfg.desired_standoff_m, cam_target_dist), min_safe_standoff, cfg.desired_standoff_m);
 
-  // Kuyruga hizaliyken (%6 kaplama mesafesine) yaklas, sert donuste 18 m guvenli mesafeye esne
+  // Kuyruga hizaliyken (%6 kaplama mesafesine) yaklas, sert donuste 18 m guvenli mesafeye esne;
+  // tahmin belirsizligi (gecikme) buyudukce standoff mesafesini otomatik uzat.
   const double align_blend = std::clamp((heading_diff_deg - 15.0) / 30.0, 0.0, 1.0);
+  const double uncertainty_pad_m = 0.60 * std::max(0.0, target.uncertainty_m - 5.0);
   const double active_standoff_m =
-      aligned_standoff + align_blend * (cfg.desired_standoff_m - aligned_standoff);
+      aligned_standoff + align_blend * (cfg.desired_standoff_m - aligned_standoff) + uncertainty_pad_m;
 
   const double ref_enemy_speed = std::max(target.speed_ms, cfg.min_speed_ms);
   const double closing_vel = own.groundspeed_ms - ref_enemy_speed;
@@ -150,18 +153,46 @@ GuidanceCommand GuidanceController::computeGuidance(
     min_future_dist_3d = std::min(min_future_dist_3d, fut_d3);
   }
 
-  const double cpa_threshold_m = std::max(16.0, cfg.collision_avoid_dist_m + 4.0);
-  if (dist_3d < cfg.collision_avoid_dist_m || min_future_dist_3d < cpa_threshold_m) {
-    // Deterministik dikey ayrisma: yukaridaki ucak daha yukari, asagidaki daha asagi
-    const double sep_offset = std::max(10.0, cfg.collision_alt_offset_m * 2.0);
-    if (own.alt_rel_m >= target.current_alt_m) {
-      cmd.target_alt_rel_m = target.current_alt_m + sep_offset;
-    } else {
-      cmd.target_alt_rel_m = target.current_alt_m - sep_offset;
+  // Belirsizlik-duyarli CPA esigi: gecikme buyudukce esik otomatik genisler
+  const double cpa_threshold_m =
+      std::max(16.0, cfg.collision_avoid_dist_m + 5.0) + target.uncertainty_m;
+  const bool cpa_triggered_now =
+      (dist_3d < cfg.collision_avoid_dist_m) || (min_future_dist_3d < cpa_threshold_m);
+
+  // 5 saniyelik kilitli (latched) ayrisma: ArduPlane TECS irtifa gecikmesini (1-1.5s) asmak icin
+  // ayrisma basladiginda yon ve karar en az 5.0 sn boyunca kararli sekilde korunur.
+  if (cpa_triggered_now) {
+    const bool newly_triggered = (now_sec >= cpa_latch_until_sec_);
+    cpa_latch_until_sec_ = now_sec + 5.0;
+    if (newly_triggered) {
+      // Ayrisma yonunu hedefin tirmanma/alcalma yonune TERS sec (ayni yone kacilmasin)
+      if (target.climb_rate_ms > 0.8 && (target.current_alt_m - 12.0) >= cfg.min_alt_rel_m) {
+        cpa_sep_sign_ = -1;  // Hedef tirmaniyor -> biz asagi kac
+      } else if (target.climb_rate_ms < -0.8 && (target.current_alt_m + 12.0) <= cfg.max_alt_rel_m) {
+        cpa_sep_sign_ = +1;  // Hedef alcaliyor -> biz yukari kac
+      } else {
+        cpa_sep_sign_ = (own.alt_rel_m >= target.current_alt_m) ? +1 : -1;
+      }
+      cpa_head_on_latched_ = (heading_diff_deg > 130.0);
     }
+  }
+
+  if (now_sec < cpa_latch_until_sec_) {
+    const double sep_offset = std::max(12.0, cfg.collision_alt_offset_m * 2.4);
+    cmd.target_alt_rel_m = target.current_alt_m + static_cast<double>(cpa_sep_sign_) * sep_offset;
     cmd.target_speed_ms =
         std::min(cmd.target_speed_ms, std::max(cfg.min_speed_ms, ref_enemy_speed - 2.0));
-    cmd.reason = "4 sn CPA ongorulu carpisma onleme (dikey ayrisma)";
+
+    // Kafa kafaya geciste havacilik kurali geregi saga (+35 deg) yanal kacinma da uygula
+    if (cpa_head_on_latched_) {
+      const double right_evade_brg = geo::wrapDeg360(compensated_bearing_deg + 35.0);
+      auto [ev_lat, ev_lon] = geo::destinationPoint(own.lat_deg, own.lon_deg, right_evade_brg, ray_dist);
+      cmd.target_lat_deg = ev_lat;
+      cmd.target_lon_deg = ev_lon;
+      cmd.reason = "5s kilitli CPA kafa kafaya dikey+yanal kacinma";
+    } else {
+      cmd.reason = "5s kilitli CPA belirsizlik-duyarli dikey ayrisma";
+    }
   }
 
   return cmd;

@@ -65,6 +65,8 @@ struct PredictedTarget {
   double lead_alt_m{0.0};
   double speed_ms{0.0};
   double turn_rate_rad_s{0.0};
+  double climb_rate_ms{0.0};     // Hedefin dikey tirmanma/alcalma hizi (m/s)
+  double uncertainty_m{0.0};     // Gecikme ve manevraya bagli konum belirsizligi (m)
   bool valid{false};
 };
 

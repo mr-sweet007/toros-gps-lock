@@ -197,10 +197,55 @@ void testClosedLoopKinematicPursuit() {
 
 }  // namespace
 
+void testPredictiveCpaAndLatch() {
+  GpsLockConfig cfg{};
+  cfg.min_alt_rel_m = 35.0;
+  cfg.max_alt_rel_m = 140.0;
+  cfg.min_speed_ms = 12.5;
+  cfg.max_speed_ms = 21.0;
+
+  OwnState own{};
+  own.lat_deg = 41.510000;
+  own.lon_deg = 36.118000;
+  own.alt_rel_m = 70.0;
+  own.heading_deg = 0.0;
+  own.groundspeed_ms = 18.0;
+  own.valid = true;
+
+  // Kafa kafaya (heading=180) 45 m onumuzde, 2 sn gecikmeli (uncertainty=18 m) ve tirmanan (+2 m/s) hedef!
+  auto [tlat, tlon] = geo::localNeToLla(own.lat_deg, own.lon_deg, 45.0, 0.0);
+  PredictedTarget pt{};
+  pt.team_id = 2;
+  pt.current_lat_deg = tlat;
+  pt.current_lon_deg = tlon;
+  pt.current_alt_m = 70.0;
+  pt.current_heading_deg = 180.0;
+  pt.speed_ms = 16.0;
+  pt.climb_rate_ms = 2.0;    // Hedef tirmaniyor -> biz asagi kacmaliyiz (-12m -> 58m)!
+  pt.uncertainty_m = 18.0;
+  pt.valid = true;
+
+  GuidanceController gc;
+  const auto c1 = gc.computeGuidance(own, pt, 10.0, cfg);
+  CHECK_TRUE(c1.target_alt_rel_m < 62.0);  // Hedef tirmandigi icin asagi ayrismali
+
+  // 2 saniye sonra hedef uzaklassa bile 5 sn latch aktif kalmali (ac-kapa yapmamali!)
+  std::tie(pt.current_lat_deg, pt.current_lon_deg) =
+      geo::localNeToLla(own.lat_deg, own.lon_deg, 110.0, 0.0);
+  pt.current_heading_deg = 0.0;
+  const auto c2 = gc.computeGuidance(own, pt, 12.0, cfg);
+  CHECK_TRUE(c2.target_alt_rel_m < 62.0);  // 10 + 5 = 15 sn'ye kadar kilitli
+
+  // 5.5 sn sonra (t=15.5) latch acilip normal irtifaya (70 m) donmeli
+  const auto c3 = gc.computeGuidance(own, pt, 15.5, cfg);
+  CHECK_TRUE(std::abs(c3.target_alt_rel_m - 70.0) < 1.0);
+}
+
 int main() {
   testGeoUtils();
   testSelectionAndHysteresis();
   testHssAvoidanceAndClamping();
+  testPredictiveCpaAndLatch();
   testClosedLoopKinematicPursuit();
   std::cout << "[OK] Tum GPS Lock C++ birim testleri basariyla gecti.\n";
   return 0;

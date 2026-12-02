@@ -15,6 +15,7 @@ struct CtrvStepResult {
   double alt_m{0.0};
   double heading_deg{0.0};
   double turn_rate_rad_s{0.0};
+  double vz_ms{0.0};
 };
 
 /// Sabit Hiz ve Donus Hizi (CTRV) kinematik projeksiyonu
@@ -65,6 +66,7 @@ CtrvStepResult propagateCtrv(
 
   // Dikey hiz tahmini (asiri ekstrapolasyonu onlemek icin sinirli)
   const double vz_ms = std::clamp(v * std::sin(geo::degToRad(clamped_pitch_deg)) * 0.5, -4.0, 4.0);
+  out.vz_ms = vz_ms;
   out.alt_m = alt_m + vz_ms * std::min(dt_sec, 2.5);
   return out;
 }
@@ -100,6 +102,12 @@ PredictedTarget TargetPredictor::predict(
   pred.current_alt_m = current_est.alt_m;
   pred.current_heading_deg = current_est.heading_deg;
   pred.turn_rate_rad_s = current_est.turn_rate_rad_s;
+  pred.climb_rate_ms = current_est.vz_ms;
+
+  // Konum belirsizligi tahmini: gecikme + manevra ivmesiyle buyur (0.25s -> ~4m, 2.0s -> ~20m+)
+  const double maneuver_unc =
+      0.35 * std::abs(current_est.turn_rate_rad_s) * pred.speed_ms * total_lag_sec;
+  pred.uncertainty_m = std::clamp(2.0 + 7.5 * total_lag_sec + maneuver_unc, 2.0, 45.0);
 
   // 2. Mesafeye gore uyarlamali Lead Pursuit suresi
   const double dist_now = geo::distance3dM(

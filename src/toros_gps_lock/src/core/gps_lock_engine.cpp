@@ -38,7 +38,7 @@ GuidanceCommand GpsLockEngine::step(const OwnState& own, double now_sec) {
   }
 
   const auto predicted = predictor_.predict(own, *selected, packet_age_sec, cfg_);
-  const auto raw_cmd = guidance_.computeGuidance(own, predicted, cfg_);
+  const auto raw_cmd = guidance_.computeGuidance(own, predicted, now_sec, cfg_);
   return safety_.apply(own, raw_cmd, hss_zones_, cfg_);
 }
 

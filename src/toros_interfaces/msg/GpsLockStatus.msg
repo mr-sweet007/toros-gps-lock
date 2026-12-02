@@ -1,0 +1,12 @@
+std_msgs/Header header
+string mode
+int32 selected_team_id
+float64 distance_3d_m
+float64 continuous_track_sec
+float64 window_avg_distance_m
+float64 cmd_lat
+float64 cmd_lon
+float64 cmd_alt_rel_m
+float64 cmd_speed_ms
+bool hss_avoidance_active
+bool criteria_met

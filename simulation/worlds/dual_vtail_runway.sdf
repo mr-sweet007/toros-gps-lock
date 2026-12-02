@@ -1,0 +1,75 @@
+<?xml version="1.0" ?>
+<sdf version="1.7">
+  <world name="dual_vtail_runway">
+    <physics name="1ms" type="ignore">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>1</real_time_factor>
+    </physics>
+
+    <plugin filename="gz-sim-physics-system"
+      name="gz::sim::systems::Physics">
+    </plugin>
+    <plugin filename="gz-sim-user-commands-system"
+      name="gz::sim::systems::UserCommands">
+    </plugin>
+    <plugin filename="gz-sim-scene-broadcaster-system"
+      name="gz::sim::systems::SceneBroadcaster">
+    </plugin>
+    <plugin filename="gz-sim-imu-system"
+      name="gz::sim::systems::Imu">
+    </plugin>
+    <plugin filename="gz-sim-navsat-system"
+      name="gz::sim::systems::NavSat">
+    </plugin>
+    <plugin filename="gz-sim-sensors-system"
+      name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <scene>
+      <ambient>1.0 1.0 1.0</ambient>
+      <background>0.8 0.8 0.8</background>
+      <sky></sky>
+    </scene>
+
+    <spherical_coordinates>
+      <latitude_deg>41.508775</latitude_deg>
+      <longitude_deg>36.118335</longitude_deg>
+      <elevation>35</elevation>
+      <heading_deg>0</heading_deg>
+      <surface_model>EARTH_WGS84</surface_model>
+    </spherical_coordinates>
+
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 10 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.8 0.8 0.8 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <include>
+      <uri>model://runway</uri>
+    </include>
+
+    <!-- Rakip Hedef V-Tail (Instance 0 -> FDM port 9002) -->
+    <include>
+      <name>vtail_target</name>
+      <pose degrees="true">0 0 0.2 0 0 90</pose>
+      <uri>model://mini_talon_vtail</uri>
+    </include>
+
+    <!-- Toros Takipci V-Tail (Instance 1 -> FDM port 9012, pistte geride/yanda) -->
+    <include>
+      <name>vtail_pursuer</name>
+      <pose degrees="true">12 -65 0.2 0 0 90</pose>
+      <uri>model://mini_talon_vtail_pursuer</uri>
+    </include>
+  </world>
+</sdf>

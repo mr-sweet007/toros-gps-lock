@@ -1,0 +1,22 @@
+# Build & ROS 2 artifacts
+build/
+install/
+log/
+logs/
+
+# CMake / C++
+*.o
+*.a
+*.so
+CMakeCache.txt
+CMakeFiles/
+
+# SITL temporary files
+*.bin
+*.tlog
+*.csv
+
+# Editor / OS
+.vscode/
+.DS_Store
+*~

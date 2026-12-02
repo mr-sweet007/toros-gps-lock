@@ -1,0 +1,28 @@
+gps_lock_node:
+  ros__parameters:
+    own_team_id: 1
+    control_rate_hz: 5.0
+    max_stale_ms: 3000
+    telemetry_timeout_sec: 3.5
+    hysteresis_bonus: 0.25
+
+    # CTRV / Lead Pursuit ve Teget Telafili LOS Ray ayarlari
+    max_lead_time_sec: 2.2
+    min_lead_time_sec: 0.3
+    wp_loiter_rad_m: 20.0
+    carrot_lookahead_m: 260.0
+    desired_standoff_m: 18.0
+    camera_hfov_deg: 85.0
+    target_wingspan_m: 1.60
+    desired_frame_coverage: 0.060
+    close_pursuit_dist_m: 160.0
+    speed_kp: 0.22
+    speed_kd: 0.0
+
+    # Guvenlik limitleri
+    min_alt_rel_m: 35.0
+    max_alt_rel_m: 140.0
+    min_speed_ms: 14.0
+    max_speed_ms: 27.0
+    hss_safety_margin_m: 25.0
+    csv_log_path: "ros2_gps_lock_validation.csv"

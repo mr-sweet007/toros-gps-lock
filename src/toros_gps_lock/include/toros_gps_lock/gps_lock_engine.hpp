@@ -21,6 +21,10 @@ class GpsLockEngine {
   void updateEnemies(const std::vector<EnemyTelemetry>& enemies, double recv_time_sec);
   void updateHssZones(const std::vector<HssZone>& zones);
 
+  /// Basarili kilitlenme tamamlandiginda cagrilir; art arda ayni IHA'ya kilitlenmeyi engeller.
+  void markLockCompleted(int32_t team_id) { selector_.markLockCompleted(team_id); }
+  void clearExcludedTarget() { selector_.clearExcludedTarget(); }
+
   /// 2-5 Hz kontrol dongusunde cagirilir ve ArduPlane'e gonderilecek guvenli komutu doner.
   GuidanceCommand step(const OwnState& own, double now_sec);
 

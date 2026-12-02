@@ -19,6 +19,16 @@ class TargetSelector {
       const GpsLockConfig& cfg);
 
   int32_t currentTargetId() const { return locked_team_id_; }
+  int32_t lastCompletedTeamId() const { return last_completed_team_id_; }
+
+  /// Sartname kurali: Basarili kilitlenme tamamlanan IHA'ya art arda tekrar kilitlenilmez.
+  void markLockCompleted(int32_t team_id) {
+    last_completed_team_id_ = team_id;
+    if (locked_team_id_ == team_id) {
+      locked_team_id_ = -1;
+    }
+  }
+  void clearExcludedTarget() { last_completed_team_id_ = -1; }
   void reset() { locked_team_id_ = -1; }
 
  private:
@@ -29,6 +39,7 @@ class TargetSelector {
       const GpsLockConfig& cfg) const;
 
   int32_t locked_team_id_{-1};
+  int32_t last_completed_team_id_{-1};
 };
 
 }  // namespace toros_gps_lock

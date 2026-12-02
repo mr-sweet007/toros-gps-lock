@@ -306,6 +306,7 @@ int main(int argc, char** argv) {
   double passed_since_sec = -1.0;
   double last_jink_switch_sec = -10.0;
   int jink_side = 1;
+  bool pilot_override_logged = false;
 
   const double sim_start_sec = steadyNowSec();
   while (!g_stop && (max_duration_sec <= 0.0 || (steadyNowSec() - sim_start_sec) < max_duration_sec)) {
@@ -414,24 +415,30 @@ int main(int argc, char** argv) {
       last_control_sec = now;
       const GuidanceCommand cmd = engine.step(pursuer_conn.state(), now);
 
-      if (cmd.mode == CommandMode::kGuided) {
-        if (pursuer_conn.customMode() != mavlink::kPlaneModeGuided) {
-          pursuer_conn.setMode(mavlink::kPlaneModeGuided);
-        }
-        pursuer_conn.sendGuidedPosition(
-            cmd.target_lat_deg,
-            cmd.target_lon_deg,
-            cmd.target_alt_rel_m,
-            static_cast<uint32_t>(elapsed * 1000.0));
-
-        if (std::abs(cmd.target_speed_ms - last_sent_speed) > 0.6 ||
-            (now - last_speed_cmd_sec) >= 1.5) {
-          pursuer_conn.sendSpeedCommand(cmd.target_speed_ms, false);
-          last_sent_speed = cmd.target_speed_ms;
-          last_speed_cmd_sec = now;
+      // Sartname 6.1.7: Pilot modu GUIDED disina alirsa yazilim ASLA zorla GUIDED'a geri cekmez!
+      if (pursuer_conn.customMode() != mavlink::kPlaneModeGuided) {
+        if (!pilot_override_logged) {
+          std::cout << "[Guvenlik] Takipci modu GUIDED disina (mode="
+                    << pursuer_conn.customMode()
+                    << ") alindi -> GPS Lock komut gondermeyi durdurdu.\n";
+          pilot_override_logged = true;
         }
       } else {
-        if (pursuer_conn.customMode() == mavlink::kPlaneModeGuided) {
+        pilot_override_logged = false;
+        if (cmd.mode == CommandMode::kGuided) {
+          pursuer_conn.sendGuidedPosition(
+              cmd.target_lat_deg,
+              cmd.target_lon_deg,
+              cmd.target_alt_rel_m,
+              static_cast<uint32_t>(elapsed * 1000.0));
+
+          if (std::abs(cmd.target_speed_ms - last_sent_speed) > 0.6 ||
+              (now - last_speed_cmd_sec) >= 1.5) {
+            pursuer_conn.sendSpeedCommand(cmd.target_speed_ms, false);
+            last_sent_speed = cmd.target_speed_ms;
+            last_speed_cmd_sec = now;
+          }
+        } else {
           pursuer_conn.setMode(mavlink::kPlaneModeLoiter);
         }
       }

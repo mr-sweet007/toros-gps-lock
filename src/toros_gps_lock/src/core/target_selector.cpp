@@ -78,6 +78,10 @@ std::optional<EnemyTelemetry> TargetSelector::selectTarget(
     if (e.takim_numarasi == cfg.own_team_id || e.takim_numarasi <= 0) {
       continue;
     }
+    // Sartname kurali: Art arda ayni IHA'ya iki kez kilitlenilemez
+    if (e.takim_numarasi == last_completed_team_id_) {
+      continue;
+    }
     if (e.zaman_farki_ms < 0 || e.zaman_farki_ms > cfg.max_stale_ms) {
       continue;
     }

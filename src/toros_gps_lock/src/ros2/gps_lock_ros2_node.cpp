@@ -1,18 +1,20 @@
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "mavros_msgs/msg/global_position_target.hpp"
 #include "mavros_msgs/msg/state.hpp"
 #include "mavros_msgs/msg/vfr_hud.hpp"
+#include "mavros_msgs/srv/command_int.hpp"
 #include "mavros_msgs/srv/command_long.hpp"
 #include "mavros_msgs/srv/set_mode.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/imu.hpp"
 #include "sensor_msgs/msg/nav_sat_fix.hpp"
 #include "std_msgs/msg/float64.hpp"
+#include "std_msgs/msg/int32.hpp"
 #include "toros_gps_lock/geo_utils.hpp"
 #include "toros_gps_lock/gps_lock_engine.hpp"
 #include "toros_gps_lock/sitl_validator.hpp"
@@ -136,14 +138,25 @@ class GpsLockRos2Node : public rclcpp::Node {
           for (const auto& z : msg->hss_koordinat_bilgileri) {
             zones.push_back(HssZone{z.id, z.hss_enlem, z.hss_boylam, z.hss_yaricap});
           }
+          latest_hss_ = zones;
           engine_.updateHssZones(zones);
         });
 
-    pub_global_target_ = this->create_publisher<mavros_msgs::msg::GlobalPositionTarget>(
-        "/mavros/setpoint_raw/global", 10);
+    sub_lock_completed_ = this->create_subscription<std_msgs::msg::Int32>(
+        "/gps_lock/lock_completed_team_id", 10,
+        [this](const std_msgs::msg::Int32::SharedPtr msg) {
+          if (msg->data > 0) {
+            engine_.markLockCompleted(msg->data);
+            RCLCPP_INFO(
+                this->get_logger(),
+                "Takim %d kilitlenmesi tamamlandi -> art arda kilit yasağı aktif.", msg->data);
+          }
+        });
+
     pub_status_ = this->create_publisher<toros_interfaces::msg::GpsLockStatus>(
         "/gps_lock/status", 10);
 
+    cli_cmd_int_ = this->create_client<mavros_msgs::srv::CommandInt>("/mavros/cmd/command_int");
     cli_cmd_ = this->create_client<mavros_msgs::srv::CommandLong>("/mavros/cmd/command");
     cli_mode_ = this->create_client<mavros_msgs::srv::SetMode>("/mavros/set_mode");
 
@@ -185,33 +198,48 @@ class GpsLockRos2Node : public rclcpp::Node {
 
   void controlLoop() {
     const double now_sec = this->now().seconds();
+
+    // SARTNAME 6.1.7 GUVENLIK KURALI:
+    // Yazilim ASLA kendi kendine GUIDED moduna zorlamaz!
+    // Pilot ucagi MANUAL / FBWA / RTL / LOITER moduna aldigi anda komut gondermeyi aninda keser.
+    if (!fcu_state_.connected || fcu_state_.mode != "GUIDED") {
+      if (was_in_guided_) {
+        RCLCPP_WARN(
+            this->get_logger(),
+            "Pilot/FCU modu GUIDED disina (%s) alindi -> GPS Lock pasife gecti.",
+            fcu_state_.mode.c_str());
+        was_in_guided_ = false;
+      }
+      toros_interfaces::msg::GpsLockStatus st{};
+      st.header.stamp = this->now();
+      st.mode = fcu_state_.connected ? fcu_state_.mode : "DISCONNECTED";
+      st.selected_team_id = -1;
+      pub_status_->publish(st);
+      return;
+    }
+    was_in_guided_ = true;
+
     const GuidanceCommand cmd = engine_.step(own_state_, now_sec);
 
     if (cmd.mode == CommandMode::kGuided) {
-      if (fcu_state_.connected && fcu_state_.mode != "GUIDED" &&
-          (now_sec - last_mode_req_sec_) > 2.0 && cli_mode_->service_is_ready()) {
-        auto req = std::make_shared<mavros_msgs::srv::SetMode::Request>();
-        req->custom_mode = "GUIDED";
-        cli_mode_->async_send_request(req);
-        last_mode_req_sec_ = now_sec;
+      // ArduPlane GUIDED yatay + dikey konum komutu: MAV_CMD_DO_REPOSITION (192) via CommandInt
+      // (Not: ArduPlane SET_POSITION_TARGET_GLOBAL_INT'ten yatay enlem/boylami yoksayabildigi icin
+      //  DO_REPOSITION resmi ve kesin yatay+dikey komuttur.)
+      if (cli_cmd_int_->service_is_ready()) {
+        auto rreq = std::make_shared<mavros_msgs::srv::CommandInt::Request>();
+        rreq->frame = 6;        // MAV_FRAME_GLOBAL_RELATIVE_ALT_INT
+        rreq->command = 192;    // MAV_CMD_DO_REPOSITION
+        rreq->current = 0;
+        rreq->autocontinue = 0;
+        rreq->param1 = -1.0f;   // Default groundspeed (hiz ayri DO_CHANGE_SPEED ile yonetilir)
+        rreq->param2 = 0.0f;
+        rreq->param3 = 0.0f;
+        rreq->param4 = std::numeric_limits<float>::quiet_NaN();
+        rreq->x = static_cast<int32_t>(std::llround(cmd.target_lat_deg * 1e7));
+        rreq->y = static_cast<int32_t>(std::llround(cmd.target_lon_deg * 1e7));
+        rreq->z = static_cast<float>(cmd.target_alt_rel_m);
+        cli_cmd_int_->async_send_request(rreq);
       }
-
-      mavros_msgs::msg::GlobalPositionTarget sp{};
-      sp.header.stamp = this->now();
-      sp.coordinate_frame = mavros_msgs::msg::GlobalPositionTarget::FRAME_GLOBAL_REL_ALT;
-      sp.type_mask =
-          mavros_msgs::msg::GlobalPositionTarget::IGNORE_VX |
-          mavros_msgs::msg::GlobalPositionTarget::IGNORE_VY |
-          mavros_msgs::msg::GlobalPositionTarget::IGNORE_VZ |
-          mavros_msgs::msg::GlobalPositionTarget::IGNORE_AFX |
-          mavros_msgs::msg::GlobalPositionTarget::IGNORE_AFY |
-          mavros_msgs::msg::GlobalPositionTarget::IGNORE_AFZ |
-          mavros_msgs::msg::GlobalPositionTarget::IGNORE_YAW |
-          mavros_msgs::msg::GlobalPositionTarget::IGNORE_YAW_RATE;
-      sp.latitude = cmd.target_lat_deg;
-      sp.longitude = cmd.target_lon_deg;
-      sp.altitude = static_cast<float>(cmd.target_alt_rel_m);
-      pub_global_target_->publish(sp);
 
       // MAV_CMD_DO_CHANGE_SPEED (178) yalnizca anlamli degisimde veya periyodik tazelemede gonder
       if (cli_cmd_->service_is_ready() &&
@@ -229,13 +257,13 @@ class GpsLockRos2Node : public rclcpp::Node {
 
       for (const auto& e : latest_enemies_) {
         if (e.takim_numarasi == cmd.selected_team_id) {
-          validator_->update(now_sec, own_state_, e, cmd);
+          validator_->update(now_sec, own_state_, e, cmd, latest_hss_);
           break;
         }
       }
     } else {
-      if (fcu_state_.connected && fcu_state_.mode == "GUIDED" &&
-          (now_sec - last_mode_req_sec_) > 2.0 && cli_mode_->service_is_ready()) {
+      // Yalnizca zaten GUIDED moddayken telemetri zaman asimi olursa guvenli LOITER iste
+      if ((now_sec - last_mode_req_sec_) > 2.0 && cli_mode_->service_is_ready()) {
         auto req = std::make_shared<mavros_msgs::srv::SetMode::Request>();
         req->custom_mode = "LOITER";
         cli_mode_->async_send_request(req);
@@ -265,8 +293,10 @@ class GpsLockRos2Node : public rclcpp::Node {
   OwnState own_state_{};
   mavros_msgs::msg::State fcu_state_{};
   std::vector<EnemyTelemetry> latest_enemies_;
+  std::vector<HssZone> latest_hss_;
   bool has_gps_{false};
   bool has_rel_alt_{false};
+  bool was_in_guided_{false};
   double last_sent_speed_ms_{-1.0};
   double last_speed_req_sec_{-10.0};
   double last_mode_req_sec_{-10.0};
@@ -280,9 +310,10 @@ class GpsLockRos2Node : public rclcpp::Node {
   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr sub_imu_;
   rclcpp::Subscription<toros_interfaces::msg::EnemyTelemetryArray>::SharedPtr sub_enemies_;
   rclcpp::Subscription<toros_interfaces::msg::HssZoneArray>::SharedPtr sub_hss_;
+  rclcpp::Subscription<std_msgs::msg::Int32>::SharedPtr sub_lock_completed_;
 
-  rclcpp::Publisher<mavros_msgs::msg::GlobalPositionTarget>::SharedPtr pub_global_target_;
   rclcpp::Publisher<toros_interfaces::msg::GpsLockStatus>::SharedPtr pub_status_;
+  rclcpp::Client<mavros_msgs::srv::CommandInt>::SharedPtr cli_cmd_int_;
   rclcpp::Client<mavros_msgs::srv::CommandLong>::SharedPtr cli_cmd_;
   rclcpp::Client<mavros_msgs::srv::SetMode>::SharedPtr cli_mode_;
   rclcpp::TimerBase::SharedPtr timer_;

@@ -62,6 +62,12 @@ void testSelectionAndHysteresis() {
   auto chosen2 = sel.selectTarget(own, {e2, e3}, {}, cfg);
   CHECK_TRUE(chosen2.has_value());
   CHECK_TRUE(chosen2->takim_numarasi == 2);
+
+  // Sartname kurali: Takim 2'ye kilitlenme tamamlandiktan sonra art arda tekrar Takim 2 secilmemeli!
+  sel.markLockCompleted(2);
+  auto chosen3 = sel.selectTarget(own, {e2, e3}, {}, cfg);
+  CHECK_TRUE(chosen3.has_value());
+  CHECK_TRUE(chosen3->takim_numarasi == 3);
 }
 
 void testHssAvoidanceAndClamping() {

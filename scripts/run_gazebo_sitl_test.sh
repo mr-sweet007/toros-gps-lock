@@ -8,7 +8,7 @@ set -euo pipefail
 #   ./scripts/run_gazebo_sitl_test.sh --sitl-only # Gazebo olmadan dahili ArduPlane fizigi ile hizli test
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ARDUPLANE_BIN="${ARDUPLANE_BIN:-/home/osman/ardupilot/build/sitl/bin/arduplane}"
+ARDUPLANE_BIN="${ARDUPLANE_BIN:-${HOME}/ardupilot/build/sitl/bin/arduplane}"
 RUNNER_BIN="${ROOT_DIR}/build/toros_gps_lock/gps_lock_sitl_runner"
 
 if [[ ! -x "$ARDUPLANE_BIN" ]]; then
@@ -55,8 +55,8 @@ mkdir -p /tmp/toros_sitl_plane0 /tmp/toros_sitl_plane1 "${ROOT_DIR}/logs"
 rm -f /tmp/toros_sitl_plane0/eeprom.bin /tmp/toros_sitl_plane1/eeprom.bin
 
 if [[ "$SITL_ONLY" -eq 0 ]]; then
-  export GZ_SIM_RESOURCE_PATH="${ROOT_DIR}/simulation/models:${ROOT_DIR}/simulation/worlds:${GZ_SIM_RESOURCE_PATH:-/home/osman/SITL_Models/Gazebo/models:/home/osman/SITL_Models/Gazebo/worlds:/home/osman/ardupilot_gazebo/models:/home/osman/ardupilot_gazebo/worlds}"
-  export GZ_SIM_SYSTEM_PLUGIN_PATH="${GZ_SIM_SYSTEM_PLUGIN_PATH:-/home/osman/ardupilot_gazebo/build}"
+  export GZ_SIM_RESOURCE_PATH="${ROOT_DIR}/simulation/models:${ROOT_DIR}/simulation/worlds:${GZ_SIM_RESOURCE_PATH:-${HOME}/SITL_Models/Gazebo/models:${HOME}/SITL_Models/Gazebo/worlds:${HOME}/ardupilot_gazebo/models:${HOME}/ardupilot_gazebo/worlds}"
+  export GZ_SIM_SYSTEM_PLUGIN_PATH="${GZ_SIM_SYSTEM_PLUGIN_PATH:-${HOME}/ardupilot_gazebo/build}"
 
   GZ_FLAGS=(-r "${ROOT_DIR}/simulation/worlds/dual_vtail_runway.sdf")
   if [[ "$USE_GUI" -eq 0 ]]; then

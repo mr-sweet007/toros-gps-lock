@@ -36,12 +36,14 @@ if [[ -x /opt/ros/humble/lib/mavros/install_geographiclib_datasets.sh ]]; then
 fi
 
 echo "=== [5/5] Kullanici (~/.bashrc) yapilandirmasi guncelleniyor ==="
-USER_BASHRC="/home/osman/.bashrc"
+TARGET_USER="${SUDO_USER:-$USER}"
+TARGET_HOME="$(eval echo "~${TARGET_USER}")"
+USER_BASHRC="${TARGET_HOME}/.bashrc"
 if [[ -f "$USER_BASHRC" ]] && ! grep -Fq "/opt/ros/humble/setup.bash" "$USER_BASHRC"; then
   echo "" >> "$USER_BASHRC"
   echo "# ROS 2 Humble" >> "$USER_BASHRC"
   echo "source /opt/ros/humble/setup.bash" >> "$USER_BASHRC"
-  chown osman:osman "$USER_BASHRC"
+  chown "${TARGET_USER}:${TARGET_USER}" "$USER_BASHRC"
 fi
 
 echo "=== [TAMAMLANDI] ROS 2 Humble + MAVROS2 basariyla kuruldu! ==="

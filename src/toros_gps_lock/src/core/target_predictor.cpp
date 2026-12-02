@@ -36,11 +36,11 @@ CtrvStepResult propagateCtrv(
   const double clamped_roll_deg = std::clamp(roll_deg, -60.0, 60.0);
   const double clamped_pitch_deg = std::clamp(pitch_deg, -25.0, 25.0);
 
-  // Koordineli donus hizi: omega = g * tan(roll) / v  (pozitif roll -> saga / saat yonunde donus)
+  // Koordineli donus hizi: omega = g * tan(roll) / v  (45 deg @ 15 m/s ~= 0.65 rad/s -> 0.75 limit)
   double omega = 0.0;
   if (std::abs(clamped_roll_deg) > 3.0) {
-    omega = (geo::kGravityMs2 * std::tan(geo::degToRad(clamped_roll_deg))) / std::max(v, 12.0);
-    omega = std::clamp(omega, -0.45, 0.45);
+    omega = (geo::kGravityMs2 * std::tan(geo::degToRad(clamped_roll_deg))) / std::max(v, 10.0);
+    omega = std::clamp(omega, -0.75, 0.75);
   }
   out.turn_rate_rad_s = omega;
 

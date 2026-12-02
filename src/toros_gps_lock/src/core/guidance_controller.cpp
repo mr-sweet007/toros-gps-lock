@@ -117,11 +117,51 @@ GuidanceCommand GuidanceController::computeGuidance(
     cmd.reason = "Kuyruga donus manevrasi (stern conversion)";
   }
 
-  // Cok yaklasilirsa carpismayi onlemek icin emniyet irtifa ofseti birak
-  if (dist_3d < cfg.collision_avoid_dist_m) {
-    cmd.target_alt_rel_m += cfg.collision_alt_offset_m;
-    cmd.target_speed_ms = std::min(cmd.target_speed_ms, std::max(cfg.min_speed_ms, ref_enemy_speed - 2.0));
-    cmd.reason = "Yakin mesafe carpisma onleme ofseti";
+  // 4 saniyelik ongorulu carpisma onleme (CPA - Closest Point of Approach)
+  // Kendi ucagimiz ile rakibin donuslu yorungelerini 0.25 sn adimlarla 4.0 sn ileri tarayarak
+  // olasi yakin gecisi (< 16 m) onceden yakalayip deterministik dikey ayrisma saglar.
+  double min_future_dist_3d = dist_3d;
+  const double own_v = std::max(own.groundspeed_ms, cfg.min_speed_ms);
+  const double own_psi0 = geo::degToRad(own.heading_deg);
+  const double own_roll_rad = geo::degToRad(std::clamp(own.roll_deg, -55.0, 55.0));
+  const double own_omega =
+      (std::abs(own.roll_deg) > 3.0)
+          ? std::clamp((geo::kGravityMs2 * std::tan(own_roll_rad)) / own_v, -0.75, 0.75)
+          : 0.0;
+
+  double own_n = 0.0, own_e = 0.0, own_psi = own_psi0;
+  double tgt_n = r_north, tgt_e = r_east, tgt_psi = psi_t;
+  const double dz0 = target.current_alt_m - own.alt_rel_m;
+  const double step_dt = 0.25;
+
+  for (int k = 1; k <= 16; ++k) {  // 16 * 0.25 = 4.0 sn ufuk
+    own_psi += own_omega * step_dt;
+    own_n += own_v * std::cos(own_psi) * step_dt;
+    own_e += own_v * std::sin(own_psi) * step_dt;
+
+    tgt_psi += target.turn_rate_rad_s * step_dt;
+    tgt_n += ref_enemy_speed * std::cos(tgt_psi) * step_dt;
+    tgt_e += ref_enemy_speed * std::sin(tgt_psi) * step_dt;
+
+    const double fut_d3 = std::sqrt(
+        (tgt_n - own_n) * (tgt_n - own_n) +
+        (tgt_e - own_e) * (tgt_e - own_e) +
+        dz0 * dz0);
+    min_future_dist_3d = std::min(min_future_dist_3d, fut_d3);
+  }
+
+  const double cpa_threshold_m = std::max(16.0, cfg.collision_avoid_dist_m + 4.0);
+  if (dist_3d < cfg.collision_avoid_dist_m || min_future_dist_3d < cpa_threshold_m) {
+    // Deterministik dikey ayrisma: yukaridaki ucak daha yukari, asagidaki daha asagi
+    const double sep_offset = std::max(10.0, cfg.collision_alt_offset_m * 2.0);
+    if (own.alt_rel_m >= target.current_alt_m) {
+      cmd.target_alt_rel_m = target.current_alt_m + sep_offset;
+    } else {
+      cmd.target_alt_rel_m = target.current_alt_m - sep_offset;
+    }
+    cmd.target_speed_ms =
+        std::min(cmd.target_speed_ms, std::max(cfg.min_speed_ms, ref_enemy_speed - 2.0));
+    cmd.reason = "4 sn CPA ongorulu carpisma onleme (dikey ayrisma)";
   }
 
   return cmd;
